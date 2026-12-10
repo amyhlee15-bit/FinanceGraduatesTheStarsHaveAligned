@@ -20,6 +20,7 @@ streamlit run app.py
 | `app.py` | The website: launch scene, the eight turns, ranking, comparison, star charts, How this works |
 | `scoring.py` | Factor scores (0-100), weights from the visitor's answers, and the fit score |
 | `launch.py` | The pixel-art launch animation (original art drawn in code) |
+| `sound.py` | Original chiptune music and sound effects, synthesized in the visitor's browser |
 | `data/counties_factors.csv` | The joined county table the site reads |
 | `build_data.py` | Rebuilds `data/counties_factors.csv` from the raw downloads in `data_raw/` (kept off GitHub). Needs `geopandas` |
 | `make_assets.py` | Makes `assets/sky.png` and `assets/voyage_theme.wav` (original art and music) |

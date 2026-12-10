@@ -14,7 +14,8 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import scoring as S
-from launch import launch_html
+from launch import landing_html, launch_html
+from sound import INSTALLER
 
 HERE = Path(__file__).parent
 st.set_page_config(page_title="The Stars Have Aligned", page_icon="assets/sky.png", layout="wide")
@@ -63,10 +64,29 @@ def load():
 
 DF = load()
 
-# ---------------------------------------------------------------- the eight turns
+# ---------------------------------------------------------------- the turns
+STATE_NAMES = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California",
+    "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida",
+    "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa",
+    "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts",
+    "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska",
+    "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York",
+    "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon",
+    "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee",
+    "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia",
+    "WI": "Wisconsin", "WY": "Wyoming"}
+NO_PREF = "No preference (search all states)"
+_counts = DF["state"].value_counts()
+STATE_OPTIONS = [NO_PREF] + [f"{STATE_NAMES[s]} ({_counts[s]} {'county' if _counts[s] == 1 else 'counties'})"
+                             for s in sorted(_counts.index, key=lambda s: STATE_NAMES[s])]
+STATE_FROM_OPTION = {o: s for o, s in zip(STATE_OPTIONS[1:], sorted(_counts.index, key=lambda s: STATE_NAMES[s]))}
+
+STATE_TURN = dict(key="state", title="Destination", q="Which state do you want to land in?",
+                  note="Type a state's name to search, or choose no preference to search the whole country.")
+
 TURNS = [
     dict(key="fuel", title="Fuel cost", q="How tight is your fuel budget?",
-         note="Fuel = typical monthly rent (Zillow, October 2026) and typical home price (Zillow, December 2025). Cheaper counties score higher.",
+         note=None,
          thrust={"Every dollar counts": 3, "Careful but comfortable": 2, "A little flexible": 1, "Money's no object": 0}),
     dict(key="schools", title="Schools", q="How important are strong schools on this voyage?",
          note="Average 3rd-grade reading and math test scores (Stanford Education Data Archive, 2019, via County Health Rankings 2025)."),
@@ -87,7 +107,8 @@ TURNS = [
          note="Miles to the nearest national park unit, national forest, or national wildlife refuge (NPS, USFS, USFWS boundary files).",
          pick=list(S.NATURE_TARGET)),
 ]
-N = len(TURNS)
+STEPS = [STATE_TURN] + TURNS          # turn 1 is the state; turns 2-9 set the weights
+N = len(STEPS)
 DEFAULT_PICKS = {"density": "Suburbs", "population": "Medium crowd", "nature": "A bit of both"}
 
 ss = st.session_state
@@ -95,6 +116,7 @@ ss.setdefault("step", 0)
 ss.setdefault("astro", None)
 ss.setdefault("ans", {})       # key -> thrust label
 ss.setdefault("picks", dict(DEFAULT_PICKS))
+ss.setdefault("state", NO_PREF)
 
 
 def thrust_points():
@@ -110,11 +132,26 @@ def voyage_done():
     return ss.step > N
 
 
+def chosen_state():
+    return STATE_FROM_OPTION.get(ss.state)          # None = no preference
+
+
 def results():
+    """Fit scores for every county, then (if a state was chosen) only that state's counties, re-ranked."""
     pts = thrust_points()
     if sum(pts.values()) == 0:
         return None, pts
-    return S.fit_scores(DF, pts, ss.picks), pts
+    res = S.fit_scores(DF, pts, ss.picks)
+    st_ = chosen_state()
+    if st_:
+        res = res[res["state"] == st_].reset_index(drop=True)
+        res["rank"] = np.arange(1, len(res) + 1)
+    return res, pts
+
+
+def scope_text():
+    st_ = chosen_state()
+    return f"in {STATE_NAMES[st_]}" if st_ else "across the US"
 
 
 # ---------------------------------------------------------------- formatting
@@ -151,8 +188,10 @@ def sidebar():
         st.markdown("<div class='pixel' style='font-size:.8rem'>NAVIGATION PANEL</div>", unsafe_allow_html=True)
         if ss.astro:
             st.caption(f"Pilot: Captain {ss.astro.title()}")
-        st.markdown("**Voyage theme** (original chiptune)")
-        st.audio(str(HERE / "assets" / "voyage_theme.wav"), loop=True)
+        st.caption(f"Destination: {STATE_NAMES[chosen_state()] if chosen_state() else 'anywhere in the US'}")
+        st.markdown("**Voyage theme**: original chiptune. It starts on your first click and loops; "
+                    "use the MUSIC button in the corner to turn it off.")
+        components.html(INSTALLER, height=0)
         st.markdown("**Weight each factor gets**")
         pts = thrust_points()
         w = S.weights_from_thrust(pts)
@@ -174,7 +213,7 @@ def page_voyage():
     if ss.step == 0:
         st.title("The stars have aligned")
         st.markdown("Where should a finance graduate live? Pick your astronaut, launch, and steer "
-                    "through **8 turns**. Your answers become the weights that rank **795 US counties**.")
+                    "through **9 turns**. Pick a state (or not), and your answers become the weights that rank **795 US counties**.")
         components.html(
             "<div style='width:min(100%,calc(100vh*170/110));margin:auto'>" + launch_html(ss.astro) + "</div>",
             height=480)
@@ -191,11 +230,25 @@ def page_voyage():
         return
 
     if 1 <= ss.step <= N:
-        t = TURNS[ss.step - 1]
+        t = STEPS[ss.step - 1]
         st.markdown(f"<div class='turn-tag'>TURN {ss.step} OF {N}</div>", unsafe_allow_html=True)
         st.progress(ss.step / N)
         st.header(t["q"])
-        st.caption(t["note"])
+        if t["note"]:
+            st.caption(t["note"])
+        if t["key"] == "state":
+            ss.state = st.selectbox("Destination state", STATE_OPTIONS, index=STATE_OPTIONS.index(ss.state),
+                                    key="state_box", placeholder="Type a state...")
+            if chosen_state() and _counts[chosen_state()] < 5:
+                st.warning(f"Heads up: the course table has only {_counts[chosen_state()]} "
+                           f"{'county' if _counts[chosen_state()] == 1 else 'counties'} in {STATE_NAMES[chosen_state()]}, "
+                           "so the ranking will be short.")
+            c1, _, c2 = st.columns([1, 2, 1])
+            if c1.button("Back"):
+                ss.step -= 1; st.rerun()
+            if c2.button("Next turn", type="primary"):
+                ss.step += 1; st.rerun()
+            return
         if "pick" in t:
             cur = ss.picks.get(t["key"], DEFAULT_PICKS[t["key"]])
             ss.picks[t["key"]] = st.radio("Your heading", t["pick"], index=t["pick"].index(cur),
@@ -222,10 +275,14 @@ def page_voyage():
         return
     top = res.iloc[0]
     st.title("The stars have aligned")
+    components.html(
+        "<div style='width:min(100%,calc(100vh*170/110));margin:auto'>"
+        + landing_html(ss.astro, top["county"], STATE_NAMES.get(top["state"], top["state"])) + "</div>",
+        height=480)
     st.markdown(
         f"<div class='landing'><div class='pixel' style='font-size:.8rem'>Captain {(ss.astro or 'nova').title()} landed in</div>"
         f"<div class='pixel' style='font-size:1.3rem;margin:.6rem 0'>{top['place']}</div>"
-        f"Fit score <b>{top['fit']:.1f}</b> out of 100"
+        f"Fit score <b>{top['fit']:.1f}</b> out of 100 · best match {scope_text()}"
         + (" <span class='badge'>partial data</span>" if top["partial"] else "") + "</div>",
         unsafe_allow_html=True)
     m = st.columns(4)
@@ -243,7 +300,7 @@ def page_voyage():
                        "Weight (%)": [round(w[t["key"]], 1) for t in TURNS]})
     st.dataframe(wt, hide_index=True, use_container_width=True)
 
-    st.subheader("Top 20 landing zones")
+    st.subheader(f"Top landing zones {scope_text()}")
     st.dataframe(display_table(res.head(20)), hide_index=True, use_container_width=True,
                  column_config={"Fit score (0-100)": st.column_config.ProgressColumn(
                      "Fit score (0-100)", min_value=0, max_value=100, format="%.1f")})
@@ -283,6 +340,12 @@ def page_compare():
         return
     if not voyage_done():
         st.info("You haven't finished the voyage, so unanswered turns use the default weight (Cruise).")
+    if len(res) < 2:
+        st.info(f"Your destination state has only one county in the table, so you can compare it with any county in the US. "
+                "Ranks below are national.")
+        res = S.fit_scores(DF, pts, ss.picks)
+    elif chosen_state():
+        st.caption(f"Showing counties {scope_text()} (your destination). Ranks are within the state.")
     places = list(res["place"])
     c1, c2 = st.columns(2)
     a = c1.selectbox("First county", places, index=0)
@@ -384,10 +447,16 @@ joined by five-digit county FIPS code (kept as text, so 05007 keeps its zero) to
 Distances are measured from each county's **center of population** (Census Bureau, 2020), not its
 geographic center, so they reflect where residents actually live.
 
+### Your destination state
+Turn 1 asks which state you want to land in. If you pick one, every county is still scored against all
+795 counties (so a 90 means the same thing everywhere), and then only that state's counties are shown and
+ranked 1, 2, 3... within the state. "No preference" ranks the whole country. The state choice is a filter,
+not a weight. Some states have only a few counties in the course table (for example, Vermont has one).
+
 ### How your answers become weights
-Each turn gives a factor **thrust points**: Full thrust = 3, Cruise = 2, Drift = 1, Skip this planet = 0
+Turns 2-9 each give a factor **thrust points**: Full thrust = 3, Cruise = 2, Drift = 1, Skip this planet = 0
 (fuel and college turns use their own answer labels with the same 0-3 points). A factor's **weight** is its
-points divided by the total points of all eight turns, shown as a percent. The navigation panel and the
+points divided by the total points of all eight factor turns, shown as a percent. The navigation panel and the
 "Your weights" table show the exact weights used.
 
 ### How the fit score is computed
