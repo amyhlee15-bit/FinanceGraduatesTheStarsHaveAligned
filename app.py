@@ -90,8 +90,8 @@ TURNS = [
          thrust={"Every dollar counts": 3, "Careful but comfortable": 2, "A little flexible": 1, "Money's no object": 0}),
     dict(key="col", title="Cost of living", q="How much does the overall cost of living matter to you?",
          note=None),
-    dict(key="salary", title="Finance salary",
-         q="How much does a high finance salary matter? Would you give up some salary for your other priorities?",
+    dict(key="salary", title="Entry-level finance salary",
+         q="How much does a high starting salary for a new finance graduate matter? Would you give up some salary for your other priorities?",
          note=None,
          thrust={"Top salary is a must": 3, "Salary matters": 2, "I'd give up some salary": 1,
                  "I'd give up salary for my other priorities": 0}),
@@ -185,7 +185,7 @@ def display_table(r):
         "Rent ($/month)": r["rent"].map(lambda v: na(v, lambda x: f"${x:,.0f}")),
         "Home price ($)": r["home_value"].map(lambda v: na(v, lambda x: f"${x:,.0f}")),
         "Cost of living (US=100)": r["cost_of_living"].map(lambda v: na(v, lambda x: f"{x:.0f}")),
-        "Finance salary ($/yr)": r["salary"].map(lambda v: na(v, lambda x: f"${x:,.0f}")),
+        "Entry-level finance salary ($/yr)": r["entry_salary"].map(lambda v: na(v, lambda x: f"${x:,.0f}")),
         "School rating (1-10)": r["fips"].map(rating).map(school_rating),
         "Homicides (per 100k)": r["homicide_rate"].map(lambda v: na(v, lambda x: f"{x:.1f}")),
         "Poverty (%)": r["poverty_rate"].map(lambda v: na(v, lambda x: f"{x:.1f}%")),
@@ -305,7 +305,7 @@ def page_voyage():
     m = st.columns(5)
     m[0].metric("Rent ($/month)", na(top["rent"], lambda x: f"${x:,.0f}"))
     m[1].metric("Home price", na(top["home_value"], lambda x: f"${x:,.0f}"))
-    m[2].metric("Finance salary", na(top["salary"], lambda x: f"${x:,.0f}"))
+    m[2].metric("Entry-level finance salary", na(top["entry_salary"], lambda x: f"${x:,.0f}"))
     m[3].metric("Cost of living", na(top["cost_of_living"], lambda x: f"{x:.0f} (US=100)"))
     m[4].metric("Poverty rate", na(top["poverty_rate"], lambda x: f"{x:.1f}%"))
 
@@ -328,31 +328,30 @@ def page_voyage():
 
     st.subheader("Finance graduate salaries across the map")
     st.plotly_chart(salary_map(res.head(10)), use_container_width=True)
-    sal = (DF.groupby("state")[["salary", "cost_of_living"]].first()
-             .assign(real=lambda x: x["salary"] / (x["cost_of_living"] / 100)))
-    top_state = top["state"]
     c1, c2, c3 = st.columns(3)
-    c1.metric(f"Finance salary in {STATE_NAMES[top_state]}", f"${sal.loc[top_state, 'salary']:,.0f}")
-    c2.metric("After cost of living", f"${sal.loc[top_state, 'real']:,.0f}",
+    c1.metric(f"Starting salary in {top['salary_area']}", f"${top['entry_salary']:,.0f}")
+    c2.metric("After cost of living", f"${top['entry_salary'] / (top['cost_of_living'] / 100):,.0f}",
               help="Salary divided by the state's cost-of-living index / 100: what the paycheck is worth in an average-priced US place.")
-    c3.metric("US middle state", f"${sal['salary'].median():,.0f}")
-    st.caption("Salaries are representative finance-graduate salaries by state from the course county table "
-               "(calibrated to BLS Occupational Employment Statistics). Every county in a state shares its state's value.")
+    c3.metric("US middle county", f"${DF['entry_salary'].median():,.0f}")
+    st.caption("Entry-level finance salary = the 25th-percentile annual pay of financial and investment analysts "
+               "(BLS Occupational Employment and Wage Statistics, May 2025): a quarter of analysts earn less, which is "
+               "where new graduates usually start. Metro-area value where BLS publishes one, otherwise the statewide value.")
     st.info("Next: compare two counties side by side, or open the star charts, from the menu.")
 
 
 def salary_map(top10):
-    """Choropleth of finance-graduate salary by state, with the visitor's top 10 counties as stars."""
-    sal = (DF.groupby("state")[["salary", "cost_of_living"]].first().reset_index()
+    """Choropleth of statewide entry-level finance salary, with the visitor's top 10 counties as stars."""
+    sal = (DF.groupby("state")[["entry_salary_state", "cost_of_living"]].first().reset_index()
+             .rename(columns={"entry_salary_state": "salary"})
              .assign(real=lambda x: x["salary"] / (x["cost_of_living"] / 100)))
     sal["name"] = sal["state"].map(STATE_NAMES)
     fig = go.Figure(go.Choropleth(
         locations=sal["state"], locationmode="USA-states", z=sal["salary"],
         colorscale=[[0, "#3b2c7c"], [.5, "#bb4f8b"], [1, "#fdd08a"]],
         marker_line_color="#150f38", marker_line_width=.8,
-        colorbar=dict(title="Finance salary<br>($ per year)", tickprefix="$", tickformat=",.0f"),
+        colorbar=dict(title="Entry-level<br>finance salary<br>($ per year)", tickprefix="$", tickformat=",.0f"),
         customdata=sal[["name", "cost_of_living", "real"]].values,
-        hovertemplate="<b>%{customdata[0]}</b><br>Finance salary: $%{z:,.0f}<br>"
+        hovertemplate="<b>%{customdata[0]}</b><br>Statewide entry-level finance salary: $%{z:,.0f}<br>"
                       "Cost of living: %{customdata[1]:.0f} (US = 100)<br>"
                       "Salary after cost of living: $%{customdata[2]:,.0f}<extra></extra>",
         name="Salary"))
@@ -360,12 +359,12 @@ def salary_map(top10):
         lon=top10["pop_lon"], lat=top10["pop_lat"], mode="markers+text",
         text=top10["rank"].astype(str), textposition="top center", textfont=dict(color="#fff2b0", size=11),
         marker=dict(size=14, symbol="star", color="#fff2b0", line=dict(color="#150f38", width=1)),
-        hovertext=top10["rank"].astype(str) + ". " + top10["place"] + "<br>Finance salary: $"
-                  + top10["salary"].map("{:,.0f}".format),
+        hovertext=top10["rank"].astype(str) + ". " + top10["place"] + "<br>Entry-level finance salary: $"
+                  + top10["entry_salary"].map("{:,.0f}".format) + "<br>(" + top10["salary_area"] + ")",
         hoverinfo="text", name="Your top 10 landing zones"))
     fig.update_geos(scope="usa", bgcolor="rgba(0,0,0,0)", lakecolor="#1d1548", showlakes=True)
     fig.update_layout(**PLOT_BG, height=520,
-                      title="Finance graduate salary by state (stars = your top 10 landing zones)",
+                      title="Entry-level finance salary by state (stars = your top 10 landing zones)",
                       legend=dict(orientation="h", y=-0.05))
     return fig
 
@@ -418,7 +417,7 @@ def page_compare():
         ("Rent ($/month)", na(ra.rent, lambda x: f"${x:,.0f}"), na(rb.rent, lambda x: f"${x:,.0f}"), f"{w['fuel']:.0f}%, rent and home price"),
         ("Home price ($)", na(ra.home_value, lambda x: f"${x:,.0f}"), na(rb.home_value, lambda x: f"${x:,.0f}"), "included above"),
         ("Cost of living index (US average = 100)", na(ra.cost_of_living, lambda x: f"{x:.0f}"), na(rb.cost_of_living, lambda x: f"{x:.0f}"), f"{w['col']:.0f}%"),
-        ("Finance salary ($ per year, state level)", na(ra.salary, lambda x: f"${x:,.0f}"), na(rb.salary, lambda x: f"${x:,.0f}"), f"{w['salary']:.0f}%"),
+        ("Entry-level finance salary ($ per year)", na(ra.entry_salary, lambda x: f"${x:,.0f}"), na(rb.entry_salary, lambda x: f"${x:,.0f}"), f"{w['salary']:.0f}%"),
         ("School score (grade level, 3rd grade)", na(ra.school_score, lambda x: f"{x:.2f}"), na(rb.school_score, lambda x: f"{x:.2f}"), f"{w['schools']:.0f}%"),
         ("Homicides (per 100,000)", na(ra.homicide_rate, lambda x: f"{x:.1f}"), na(rb.homicide_rate, lambda x: f"{x:.1f}"), f"{w['safety']:.0f}%"),
         ("Poverty rate (%)", na(ra.poverty_rate, lambda x: f"{x:.1f}%"), na(rb.poverty_rate, lambda x: f"{x:.1f}%"), f"{w['poverty']:.0f}%"),
@@ -452,7 +451,7 @@ def page_charts():
         st.info("You haven't finished the voyage, so unanswered questions count as Somewhat important.")
     top10 = res.head(10)
     fig = go.Figure()
-    fig.add_trace(go.Scattergeo(lon=res["pop_lon"], lat=res["pop_lat"], text=res["place"] + "<br>Fit " + res["fit"].round(1).astype(str) + "<br>Finance salary $" + res["salary"].map("{:,.0f}".format),
+    fig.add_trace(go.Scattergeo(lon=res["pop_lon"], lat=res["pop_lat"], text=res["place"] + "<br>Fit " + res["fit"].round(1).astype(str) + "<br>Entry-level finance salary $" + res["entry_salary"].map("{:,.0f}".format),
                                 hoverinfo="text", mode="markers",
                                 marker=dict(size=5, color=res["fit"], colorscale=[[0, "#3b2c7c"], [.5, "#bb4f8b"], [1, "#fdd08a"]],
                                             cmin=0, cmax=100, colorbar=dict(title="Fit score<br>(0-100)")), name="All counties"))
@@ -500,7 +499,7 @@ joined by five-digit county FIPS code (kept as text, so 05007 keeps its zero) to
 | Rent and home price | Typical monthly rent | Lower | Zillow Observed Rent Index (county) | October 2026 |
 | Rent and home price | Typical home value | Lower | Zillow Home Value Index, via course county table | December 2025 |
 | Cost of living | Cost-of-living index for the state (US average = 100) | Lower | Course county table; state values calibrated to BEA Regional Price Parities | Course data, 2026 |
-| Finance salary | Representative finance-graduate salary for the state | Higher | Course county table; state values calibrated to BLS Occupational Employment Statistics | Course data, 2026 |
+| Entry-level finance salary | 25th-percentile annual pay of financial and investment analysts (SOC 13-2051) in the county's metro area, or statewide where no metro value exists | Higher | BLS Occupational Employment and Wage Statistics | May 2025 |
 | Schools | Average 3rd-grade reading and math scores (grade levels) | Higher | Stanford Education Data Archive, via County Health Rankings 2025 | 2019 |
 | Safety | Homicides per 100,000 residents | Lower | NCHS mortality files, via County Health Rankings 2025 | 2016-2022 |
 | Low poverty | Share of all residents below the poverty line | Lower | Census SAIPE, via USDA Economic Research Service | 2023 |
@@ -529,7 +528,7 @@ points divided by the total points of all the factor turns, shown as a percent. 
 1. **Factor scores (0-100).** For each factor, counties are ranked against all counties that have a value.
    The best county scores 100 and the worst 0 (percentile rank).
    - *Lower is better* (rent, home price, cost of living, homicides, poverty): score = 100 − percentile.
-   - *Higher is better* (finance salary, school scores): score = percentile.
+   - *Higher is better* (entry-level finance salary, school scores): score = percentile.
    - *Closest to your pick* (landing zone, neighbors, getting around, college distance, nature): your pick sets a target percentile
      (density: big city 95, suburbs 70, small town 35, countryside 10; population: big 90, medium 50, small 10;
      car-free share (fewest people driving alone = 100): public transit 100, a mix 50, drive my own car 0;
@@ -546,8 +545,12 @@ points divided by the total points of all the factor turns, shown as a percent. 
   population and density {d.population.isna().sum()}.
 - **Connecticut.** Its 8 counties have no 2024 population, land area or poverty value, because the Census Bureau replaced
   Connecticut's counties with planning regions in 2022.
-- **Finance salary and cost of living are state-level teaching values** from the course data (calibrated to BLS and BEA),
-  so every county in a state shares the same salary and cost-of-living number. They are not official county statistics.
+- **Entry-level salary** is estimated as the 25th percentile of pay for all financial and investment analysts, since BLS does
+  not publish pay by years of experience. {(d.entry_salary_level == "state").sum()} counties use the statewide value because
+  BLS publishes no value for their metro area or they are outside a metro area. Counties are matched to metro areas with the
+  Census Bureau's July 2023 metro area delineation file.
+- **Cost of living is a state-level teaching value** from the course data (calibrated to BEA Regional Price Parities),
+  so every county in a state shares the same cost-of-living number. It is not an official county statistic.
 - **Getting around** uses the share of workers who drive alone as the measure: fewer solo drivers usually means
   more transit, walking, and carpooling. It does not measure bus or train service directly.
 - **Crime** covers homicides only. The FBI's county-level violent crime rate was last published for 2014 and 2016, so it is not used.

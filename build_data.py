@@ -156,5 +156,35 @@ povr = povr[~povr["fips"].str.endswith("000")][["fips", "poverty_rate"]]
 assert not povr["fips"].duplicated().any(), "duplicate county codes in poverty"
 df = df.merge(povr, on="fips", how="left")
 
+# 9. Entry-level finance salary: 25th-percentile annual wage of financial and investment
+#    analysts (SOC 13-2051), BLS OEWS May 2025, for the county's metro area; the state's
+#    25th percentile where BLS publishes no metro value or the county is not in a metro area.
+import zipfile as _zf  # noqa: E402
+OCC = "13-2051"
+
+
+def _oews(zip_name, member):
+    with _zf.ZipFile(RAW / zip_name) as z:
+        x = pd.read_excel(z.open(member), dtype=str)
+    x = x[x["OCC_CODE"] == OCC].copy()
+    x["entry_salary"] = pd.to_numeric(x["A_PCT25"], errors="coerce")   # "*" / "#" -> blank
+    return x
+
+
+msa = _oews("bls_oews_msa_may2025_2026-12-09.zip", "oesm25ma/MSA_M2025_dl.xlsx")
+msa = msa.rename(columns={"AREA": "cbsa", "AREA_TITLE": "salary_area"})[["cbsa", "salary_area", "entry_salary"]]
+sta = _oews("bls_oews_state_may2025_2026-12-09.zip", "oesm25st/state_M2025_dl.xlsx")
+sta = sta.rename(columns={"PRIM_STATE": "state", "entry_salary": "entry_salary_state"})[["state", "entry_salary_state"]]
+deli = pd.read_excel(RAW / "census_cbsa_delineation_2023_2026-12-09.xlsx", header=2, dtype=str)
+deli = deli.dropna(subset=["FIPS County Code"])
+deli["fips"] = deli["FIPS State Code"].str.zfill(2) + deli["FIPS County Code"].str.zfill(3)
+deli = deli.rename(columns={"CBSA Code": "cbsa"})[["fips", "cbsa"]].drop_duplicates("fips")
+for label, tt, key in [("OEWS metro", msa, "cbsa"), ("OEWS state", sta, "state")]:
+    assert not tt[key].duplicated().any(), f"duplicate keys in {label}"
+df = df.merge(deli, on="fips", how="left").merge(msa, on="cbsa", how="left").merge(sta, on="state", how="left")
+df["entry_salary_level"] = np.where(df["entry_salary"].notna(), "metro area", "state")
+df["salary_area"] = df["salary_area"].where(df["entry_salary"].notna(), df["state"] + " statewide")
+df["entry_salary"] = df["entry_salary"].fillna(df["entry_salary_state"])
+
 df.to_csv(OUT / "counties_factors.csv", index=False)
 print(f"Wrote {len(df)} counties to {OUT / 'counties_factors.csv'}")

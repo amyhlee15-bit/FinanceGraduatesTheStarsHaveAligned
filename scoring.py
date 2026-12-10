@@ -15,7 +15,7 @@ THRUST = {"Very important": 3, "Somewhat important": 2, "A little important": 1,
 FACTORS = {
     "fuel":       {"label": "Rent and home price", "short": "Rent and home price"},
     "col":        {"label": "Cost of living",   "short": "Cost of living"},
-    "salary":     {"label": "Finance salary",   "short": "Salary"},
+    "salary":     {"label": "Entry-level finance salary", "short": "Salary"},
     "schools":    {"label": "Schools",          "short": "Schools"},
     "safety":     {"label": "Safety",           "short": "Safety"},
     "poverty":    {"label": "Low poverty",      "short": "Low poverty"},
@@ -65,7 +65,7 @@ def factor_scores(df: pd.DataFrame, picks: dict) -> pd.DataFrame:
     rent, home = lower_better(df["rent"]), lower_better(df["home_value"])
     out["fuel"] = pd.concat([rent, home], axis=1).mean(axis=1)          # half rent, half home price
     out["col"] = lower_better(df["cost_of_living"])
-    out["salary"] = higher_better(df["salary"])
+    out["salary"] = higher_better(df["entry_salary"])
     out["schools"] = higher_better(df["school_score"])
     out["safety"] = lower_better(df["homicide_rate"])
     out["poverty"] = lower_better(df["poverty_rate"])
