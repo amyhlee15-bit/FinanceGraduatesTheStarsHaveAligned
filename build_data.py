@@ -39,11 +39,13 @@ chr_ = chr_[chr_["countycode"].astype(str).str.zfill(3) != "000"]  # drop state/
 chr_ = chr_.rename(columns={"fipscode": "fips",
                             "v159_rawvalue": "reading_score",
                             "v160_rawvalue": "math_score",
-                            "v015_rawvalue": "homicide_rate"})
+                            "v015_rawvalue": "homicide_rate",
+                            "v067_rawvalue": "drive_alone"})
 chr_["fips"] = chr_["fips"].str.zfill(5)
-chr_ = chr_[["fips", "reading_score", "math_score", "homicide_rate"]]
-for c in ["reading_score", "math_score", "homicide_rate"]:
+chr_ = chr_[["fips", "reading_score", "math_score", "homicide_rate", "drive_alone"]]
+for c in ["reading_score", "math_score", "homicide_rate", "drive_alone"]:
     chr_[c] = pd.to_numeric(chr_[c], errors="coerce")
+chr_["drive_alone"] = chr_["drive_alone"] * 100   # share of workers who drive alone to work, percent
 
 # 5. NCES postsecondary school locations (current): colleges and universities only
 nces = pd.read_csv(RAW / "nces_postsecondary_locations_current_2026-12-09.csv", dtype=str)

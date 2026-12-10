@@ -9,17 +9,20 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-THRUST = {"Full thrust": 3, "Cruise": 2, "Drift": 1, "Skip this planet": 0}
+THRUST = {"Very important": 3, "Somewhat important": 2, "A little important": 1, "Not important": 0}
 
 # key -> label, column(s), direction ("lower", "higher", "target"), unit
 FACTORS = {
-    "fuel":       {"label": "Fuel cost",        "short": "Fuel cost"},
+    "fuel":       {"label": "Rent and home price", "short": "Rent and home price"},
+    "col":        {"label": "Cost of living",   "short": "Cost of living"},
+    "salary":     {"label": "Finance salary",   "short": "Salary"},
     "schools":    {"label": "Schools",          "short": "Schools"},
     "safety":     {"label": "Safety",           "short": "Safety"},
     "poverty":    {"label": "Low poverty",      "short": "Low poverty"},
     "density":    {"label": "Landing zone",     "short": "Landing zone"},
     "population": {"label": "Neighbors",        "short": "Neighbors"},
-    "college":    {"label": "College nearby",   "short": "College"},
+    "transit":    {"label": "Getting around",   "short": "Transit"},
+    "college":    {"label": "College distance", "short": "College"},
     "nature":     {"label": "Nature",           "short": "Nature"},
 }
 
@@ -27,6 +30,9 @@ FACTORS = {
 DENSITY_TARGET = {"Big city": 95, "Suburbs": 70, "Small town": 35, "Countryside": 10}
 POP_TARGET = {"Big crowd": 90, "Medium crowd": 50, "Small crowd": 10}
 NATURE_TARGET = {"Deep in nature": 100, "A bit of both": 50, "City lights": 0}
+COLLEGE_TARGET = {"Right next door": 100, "Nearby is nice": 60, "Far away": 0}
+# Transit: target percentile of "car-free-ness" (100 = fewest people driving alone)
+TRANSIT_TARGET = {"Public transit": 100, "A mix of both": 50, "Drive my own car": 0}
 
 
 def pct_rank(s: pd.Series) -> pd.Series:
@@ -58,12 +64,16 @@ def factor_scores(df: pd.DataFrame, picks: dict) -> pd.DataFrame:
     out = pd.DataFrame(index=df.index)
     rent, home = lower_better(df["rent"]), lower_better(df["home_value"])
     out["fuel"] = pd.concat([rent, home], axis=1).mean(axis=1)          # half rent, half home price
+    out["col"] = lower_better(df["cost_of_living"])
+    out["salary"] = higher_better(df["salary"])
     out["schools"] = higher_better(df["school_score"])
     out["safety"] = lower_better(df["homicide_rate"])
     out["poverty"] = lower_better(df["poverty_rate"])
     out["density"] = closest_to(df["density"], DENSITY_TARGET[picks["density"]])
     out["population"] = closest_to(df["population"], POP_TARGET[picks["population"]])
-    out["college"] = lower_better(df["college_miles"])
+    out["transit"] = closest_to(-df["drive_alone"], TRANSIT_TARGET[picks["transit"]])
+    # College: closeness = 100 for the nearest county; "Far away" wants low closeness
+    out["college"] = closest_to(-df["college_miles"], COLLEGE_TARGET[picks["college"]])
     # Nature: closeness = 100 for the nearest county. Deep in nature wants high closeness.
     out["nature"] = closest_to(-df["nature_miles"], NATURE_TARGET[picks["nature"]])
     return out
