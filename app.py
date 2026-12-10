@@ -57,7 +57,11 @@ FACTOR_COLORS = {"col": "#e0707c", "salary": "#fff2b0", "transit": "#5f7fd0", "f
 # ---------------------------------------------------------------- data
 @st.cache_data
 def load():
-    d = pd.read_csv(HERE / "data" / "counties_factors.csv", dtype={"fips": str})
+    # The table lives at the top of the repository (counties_factors.csv); data/ is the older location.
+    path = HERE / "counties_factors.csv"
+    if not path.exists():
+        path = HERE / "data" / "counties_factors.csv"
+    d = pd.read_csv(path, dtype={"fips": str})
     d["place"] = d["county"] + ", " + d["state"]
     return d
 

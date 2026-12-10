@@ -187,4 +187,5 @@ df["salary_area"] = df["salary_area"].where(df["entry_salary"].notna(), df["stat
 df["entry_salary"] = df["entry_salary"].fillna(df["entry_salary_state"])
 
 df.to_csv(OUT / "counties_factors.csv", index=False)
+df.to_csv(HERE / "counties_factors.csv", index=False)   # copy the website reads
 print(f"Wrote {len(df)} counties to {OUT / 'counties_factors.csv'}")
